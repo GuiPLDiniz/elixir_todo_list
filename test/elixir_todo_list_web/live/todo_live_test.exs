@@ -1,7 +1,24 @@
 defmodule ElixirTodoListWeb.TodoLiveTest do
-  use ElixirTodoListWeb.ConnCase, async: true
+  use ElixirTodoListWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
+
+  alias ElixirTodoList.Repo
+  alias ElixirTodoList.Task
+
+  setup do
+    owner =
+      Ecto.Adapters.SQL.Sandbox.start_owner!(
+        Repo,
+        shared: true
+      )
+
+    on_exit(fn ->
+      Ecto.Adapters.SQL.Sandbox.stop_owner(owner)
+    end)
+
+    :ok
+  end
 
   test "exibe a pagina inicial do Todo List", %{conn: conn} do
     {:ok, _view, html} = live(conn, "/")
@@ -9,48 +26,63 @@ defmodule ElixirTodoListWeb.TodoLiveTest do
     assert html =~ "Minha Lista de Tarefas"
   end
 
-  test "exibe as tarefas iniciais", %{conn: conn} do
+  test "exibe as tarefas armazenadas no banco", %{conn: conn} do
+    %Task{}
+    |> Task.changeset(%{title: "Estudar Elixir"})
+    |> Repo.insert!()
+
     {:ok, _view, html} = live(conn, "/")
 
-    assert html =~ "Comprar leite"
-    assert html =~ "Aprender LiveView"
+    assert html =~ "Estudar Elixir"
   end
 
   test "adiciona uma nova tarefa", %{conn: conn} do
     {:ok, view, _html} = live(conn, "/")
 
     view
-    |> form("#task-form", %{title: "Estudar Elixir"})
+    |> form("#task-form", %{task: %{title: "Aprender Ecto"}})
     |> render_submit()
 
-    assert has_element?(view, "#task-list li", "Estudar Elixir")
+    assert has_element?(view, "#task-list li", "Aprender Ecto")
+
+    assert Repo.get_by(Task, title: "Aprender Ecto")
   end
 
   test "nao permite adicionar uma tarefa vazia", %{conn: conn} do
     {:ok, view, _html} = live(conn, "/")
 
+    quantidade_anterior = Repo.aggregate(Task, :count)
+
     view
-    |> form("#task-form", %{title: ""})
+    |> form("#task-form", %{task: %{title: ""}})
     |> render_submit()
 
-    assert view
-           |> element("#task-list")
-           |> render() =~ "Comprar leite"
+    assert has_element?(view, "#task-form .text-error", "can't be blank")
 
-    refute has_element?(view, "#task-list li:nth-child(3)")
+    assert Repo.aggregate(Task, :count) == quantidade_anterior
   end
 
-  test "tarefas adicionadas nao persistem em uma nova sessao", %{conn: conn} do
+  test "tarefas persistem em uma nova sessao", %{conn: conn} do
     {:ok, view, _html} = live(conn, "/")
 
     view
-    |> form("#task-form", %{title: "Tarefa temporaria"})
+    |> form("#task-form", %{task: %{title: "Tarefa persistente"}})
     |> render_submit()
 
-    assert has_element?(view, "#task-list li", "Tarefa temporaria")
+    assert has_element?(view, "#task-list li", "Tarefa persistente")
 
     {:ok, _new_view, html} = live(conn, "/")
 
-    refute html =~ "Tarefa temporaria"
+    assert html =~ "Tarefa persistente"
+  end
+
+  test "exibe mensagem de sucesso ao cadastrar tarefa", %{conn: conn} do
+    {:ok, view, _html} = live(conn, "/")
+
+    view
+    |> form("#task-form", %{task: %{title: "Nova tarefa"}})
+    |> render_submit()
+
+    assert render(view) =~ "Tarefa salva com sucesso!"
   end
 end
